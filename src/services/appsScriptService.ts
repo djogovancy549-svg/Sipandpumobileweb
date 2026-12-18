@@ -104,6 +104,100 @@ export function parseDiscussionsFromJawaban(
   });
 }
 
+const DEFAULT_APPS_SCRIPT_URL =
+  'https://script.google.com/macros/s/AKfycbzrzPJj76qLWu3d_7nFrVIPpeRSe5NrAbxeTkQqskBzboKvLZqMoXbA_aZkxaEijGmY/exec';
+
+async function postToAppsScriptWithFallback(
+  payload: Record<string, string>
+): Promise<{ ok: boolean; status: number; bodyText: string; opaque?: boolean }> {
+  // 1. Try backend/Cloudflare Function proxy first
+  try {
+    const proxyRes = await fetch('/api/apps-script', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+
+    // If proxy exists and did not return static-host 404/405/501, use its response
+    if (proxyRes.status !== 404 && proxyRes.status !== 405 && proxyRes.status !== 501) {
+      const text = await proxyRes.text();
+      if (!text.trim().startsWith('<!doctype') && !text.trim().startsWith('<html')) {
+        return { ok: proxyRes.ok || proxyRes.status === 302, status: proxyRes.status, bodyText: text };
+      }
+    }
+  } catch {
+    // Fall through to direct Google Apps Script call
+  }
+
+  // 2. Direct fallback to Google Apps Script (for static hosting without backend/Functions)
+  const params = new URLSearchParams(payload);
+  try {
+    const directRes = await fetch(DEFAULT_APPS_SCRIPT_URL, {
+      method: 'POST',
+      mode: 'cors',
+      body: params,
+    });
+    const text = await directRes.text();
+    return {
+      ok: directRes.ok || directRes.status === 302,
+      status: directRes.status,
+      bodyText: text,
+    };
+  } catch {
+    // 3. If CORS blocks reading cross-origin redirect response, send simple no-cors POST
+    await fetch(DEFAULT_APPS_SCRIPT_URL, {
+      method: 'POST',
+      mode: 'no-cors',
+      body: params,
+    });
+    return { ok: true, status: 200, bodyText: '', opaque: true };
+  }
+}
+
+async function getFromAppsScriptWithFallback(action?: string): Promise<string> {
+  const proxyUrl = action
+    ? `/api/apps-script?action=${encodeURIComponent(action)}`
+    : '/api/apps-script';
+
+  try {
+    const proxyRes = await fetch(proxyUrl, {
+      headers: { Accept: 'application/json' },
+    });
+    if (proxyRes.status !== 404 && proxyRes.status !== 405 && proxyRes.status !== 501) {
+      const text = await proxyRes.text();
+      const trimmed = text.trim().toLowerCase();
+      // Ignore SPA HTML fallback (index.html) when hosted statically
+      if (proxyRes.ok && !trimmed.startsWith('<!doctype') && !trimmed.startsWith('<html')) {
+        return text;
+      }
+      if (!proxyRes.ok && !trimmed.startsWith('<!doctype') && !trimmed.startsWith('<html')) {
+        throw new Error(`HTTP Error: ${proxyRes.status}`);
+      }
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith('HTTP Error:')) {
+      throw err;
+    }
+  }
+
+  const directUrl = action
+    ? `${DEFAULT_APPS_SCRIPT_URL}?action=${encodeURIComponent(action)}`
+    : DEFAULT_APPS_SCRIPT_URL;
+  const directRes = await fetch(directUrl, { mode: 'cors' });
+  if (!directRes.ok) {
+    throw new Error(`HTTP Error: ${directRes.status}`);
+  }
+  const directText = await directRes.text();
+  const trimmedDirect = directText.trim().toLowerCase();
+  if (trimmedDirect.startsWith('<!doctype') || trimmedDirect.startsWith('<html')) {
+    throw new Error('Web App Apps Script mengembalikan halaman error/login.');
+  }
+  return directText;
+}
+
 export const appsScriptService = {
   async submitComplaint(params: {
     nama: string;
@@ -131,26 +225,19 @@ export const appsScriptService = {
       SecurityGuard.MAX_DESCRIPTION_LENGTH + 120
     );
 
-    const response = await fetch('/api/apps-script', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
-        action: 'submit',
-        nama: effectiveName,
-        kategori: effectiveCategory,
-        laporan: formattedLaporan,
-        pesan: formattedLaporan,
-      }),
+    const result = await postToAppsScriptWithFallback({
+      action: 'submit',
+      nama: effectiveName,
+      kategori: effectiveCategory,
+      laporan: formattedLaporan,
+      pesan: formattedLaporan,
     });
 
-    if (!response.ok && response.status !== 302) {
-      throw new Error(`HTTP Error: ${response.status}`);
+    if (!result.ok) {
+      throw new Error(`HTTP Error: ${result.status}`);
     }
 
-    const responseBody = (await response.text()).trim();
+    const responseBody = result.bodyText.trim();
     if (!responseBody) {
       return {
         status: 'success',
@@ -199,24 +286,17 @@ export const appsScriptService = {
     const cleanId = SecurityGuard.sanitizeText(id, 40);
     const cleanPesan = SecurityGuard.sanitizeForSheet(pesan, SecurityGuard.MAX_REPLY_LENGTH);
 
-    const response = await fetch('/api/apps-script', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
-        action: 'reply',
-        id: cleanId,
-        pesan: cleanPesan,
-      }),
+    const result = await postToAppsScriptWithFallback({
+      action: 'reply',
+      id: cleanId,
+      pesan: cleanPesan,
     });
 
-    if (!response.ok && response.status !== 302) {
-      throw new Error(`HTTP Error: ${response.status}`);
+    if (!result.ok) {
+      throw new Error(`HTTP Error: ${result.status}`);
     }
 
-    const responseBody = (await response.text()).trim();
+    const responseBody = result.bodyText.trim();
     if (responseBody) {
       try {
         const json = JSON.parse(responseBody);
@@ -239,13 +319,7 @@ export const appsScriptService = {
   },
 
   async fetchFeed(): Promise<FeedSyncResult> {
-    const response = await fetch('/api/apps-script?action=feed', {
-      headers: { Accept: 'application/json' },
-    });
-    if (!response.ok) {
-      throw new Error(`HTTP Error: ${response.status}`);
-    }
-    const responseBody = await response.text();
+    const responseBody = await getFromAppsScriptWithFallback('feed');
     if (!responseBody.trim()) {
       throw new Error('Respons feed kosong');
     }
@@ -333,13 +407,7 @@ export const appsScriptService = {
   },
 
   async fetchDashboardData(): Promise<ComplaintEntity[]> {
-    const response = await fetch('/api/apps-script', {
-      headers: { Accept: 'application/json' },
-    });
-    if (!response.ok) {
-      throw new Error(`HTTP Error: ${response.status}`);
-    }
-    const responseBody = await response.text();
+    const responseBody = await getFromAppsScriptWithFallback();
     if (!responseBody.trim()) {
       throw new Error('Respons dari Google Apps Script kosong');
     }
