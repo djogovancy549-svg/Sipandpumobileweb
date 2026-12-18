@@ -89,6 +89,7 @@ const MainAppShell: React.FC = () => {
     >
       {showChrome && (
         <AppTopHeader
+          userProfile={userProfile}
           onOpenDrawer={() => setIsDrawerOpen(true)}
           onReturnToWelcome={() => navigateTo(AppScreen.WELCOME)}
           onOpenProfile={() => navigateTo(AppScreen.EDIT_PROFILE)}

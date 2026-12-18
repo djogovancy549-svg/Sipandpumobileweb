@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ArrowLeft,
   BadgeCheck,
+  Camera,
   CheckCircle2,
   Home,
   Mail,
@@ -10,10 +11,41 @@ import {
   Phone,
   Save,
   Stethoscope,
+  Trash2,
   User,
 } from 'lucide-react';
 import { UserProfile } from '../types/sipandu';
 import { SecurityGuard } from '../utils/securityGuard';
+
+async function compressAvatarImage(file: File): Promise<string> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('Gagal membaca file gambar'));
+      image.src = objectUrl;
+    });
+
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Canvas tidak didukung di browser ini');
+    }
+
+    const minDim = Math.min(img.width, img.height);
+    const sx = (img.width - minDim) / 2;
+    const sy = (img.height - minDim) / 2;
+    ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, size, size);
+
+    return canvas.toDataURL('image/jpeg', 0.85);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
 
 interface EditProfileScreenProps {
   profile: UserProfile;
@@ -38,6 +70,10 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({
   const [address, setAddress] = useState(profile.address);
   const [gender, setGender] = useState(profile.gender);
   const [bloodType, setBloodType] = useState(profile.bloodType);
+  const [avatarUrl, setAvatarUrl] = useState(profile.avatarUrl ?? '');
+  const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [nameError, setNameError] = useState<string | null>(null);
   const [phoneError, setPhoneError] = useState<string | null>(null);
@@ -95,11 +131,51 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({
       address: SecurityGuard.sanitizeText(address, 120).trim(),
       gender,
       bloodType,
+      avatarUrl,
     };
 
     onSaveProfile(updated);
     onShowToast('Profil pasien berhasil disimpan!');
     onNavigateBack();
+  };
+
+  const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      onShowToast('Pilih file gambar (JPG, PNG, atau WebP).');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      onShowToast('Ukuran foto maksimal 10 MB.');
+      return;
+    }
+
+    setIsProcessingPhoto(true);
+    try {
+      const compressed = await compressAvatarImage(file);
+      setAvatarUrl(compressed);
+      onSaveProfile({
+        ...profile,
+        avatarUrl: compressed,
+      });
+      onShowToast('Foto profil berhasil diperbarui!');
+    } catch {
+      onShowToast('Gagal memproses foto profil. Coba gambar lain.');
+    } finally {
+      setIsProcessingPhoto(false);
+    }
+  };
+
+  const handleRemovePhoto = () => {
+    setAvatarUrl('');
+    onSaveProfile({
+      ...profile,
+      avatarUrl: '',
+    });
+    onShowToast('Foto profil dihapus.');
   };
 
   return (
@@ -143,22 +219,74 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({
           className="flex flex-col items-center rounded-[20px] p-5 text-center shadow-sm"
           style={{ backgroundColor: 'var(--md-surface)' }}
         >
-          <div className="relative">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handlePhotoFileChange}
+            data-testid="input_profile_photo"
+            className="hidden"
+          />
+
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isProcessingPhoto}
+            aria-label="Ubah Foto Profil"
+            data-testid="btn_edit_profile_photo"
+            className="group relative rounded-full transition-transform active:scale-95 disabled:opacity-70"
+          >
             <div
-              className="flex h-20 w-20 items-center justify-center rounded-full text-[26px] font-extrabold"
+              className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full text-[26px] font-extrabold ring-2 ring-transparent transition-all group-hover:ring-[var(--md-primary)]"
               style={{
                 backgroundColor: 'var(--md-primary-container)',
                 color: 'var(--md-primary)',
               }}
             >
-              {initials}
+              {avatarUrl ? (
+                <img
+                  src={avatarUrl}
+                  alt="Foto Profil Pasien"
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                initials
+              )}
             </div>
             <div
-              className="absolute bottom-0 right-0 flex h-[26px] w-[26px] items-center justify-center rounded-full text-white shadow"
+              className="absolute bottom-0 right-0 flex h-[26px] w-[26px] items-center justify-center rounded-full text-white shadow transition-transform group-hover:scale-110"
               style={{ backgroundColor: 'var(--md-primary)' }}
             >
               <Pencil className="h-3.5 w-3.5" />
             </div>
+          </button>
+
+          <div className="mt-2.5 flex items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isProcessingPhoto}
+              data-testid="btn_upload_profile_photo"
+              className="inline-flex items-center gap-1 rounded-[10px] px-2.5 py-1 text-[11px] font-semibold transition-colors hover:opacity-85"
+              style={{
+                backgroundColor: 'var(--md-primary-container)',
+                color: 'var(--md-primary)',
+              }}
+            >
+              <Camera className="h-3.5 w-3.5" />
+              <span>{isProcessingPhoto ? 'Memproses...' : avatarUrl ? 'Ganti Foto' : 'Unggah Foto'}</span>
+            </button>
+            {avatarUrl && (
+              <button
+                type="button"
+                onClick={handleRemovePhoto}
+                data-testid="btn_remove_profile_photo"
+                className="inline-flex items-center gap-1 rounded-[10px] bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-600 transition-colors hover:bg-red-100"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Hapus</span>
+              </button>
+            )}
           </div>
 
           <div

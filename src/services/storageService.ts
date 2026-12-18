@@ -30,6 +30,7 @@ const DEFAULT_PROFILE: UserProfile = {
   gender: '',
   bloodType: '',
   avatarColorHex: 0xff0b4f6c,
+  avatarUrl: '',
 };
 
 function safeReadJson<T>(key: string, fallback: T): T {
@@ -94,6 +95,10 @@ export const storageService = {
   },
 
   saveUserProfile(profile: UserProfile): void {
+    const safeAvatarUrl =
+      typeof profile.avatarUrl === 'string' && profile.avatarUrl.startsWith('data:image/')
+        ? profile.avatarUrl
+        : '';
     safeWriteJson(KEYS.USER_PROFILE, {
       ...profile,
       fullName: profile.fullName.trim(),
@@ -102,6 +107,7 @@ export const storageService = {
       nik: profile.nik.trim(),
       noBpjs: profile.noBpjs.trim(),
       address: profile.address.trim(),
+      avatarUrl: safeAvatarUrl,
     });
   },
 

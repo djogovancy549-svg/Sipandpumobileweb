@@ -146,8 +146,16 @@ export const AppSideDrawer: React.FC<AppSideDrawerProps> = ({
               data-testid="btn_drawer_profile_card"
               className="flex w-full items-center gap-3 rounded-[16px] bg-white p-3 text-left shadow-sm transition-transform active:scale-[0.98]"
             >
-              <div className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-full bg-[#CCFBF1] text-[16px] font-extrabold text-[#0F766E]">
-                {initial}
+              <div className="flex h-[46px] w-[46px] shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#CCFBF1] text-[16px] font-extrabold text-[#0F766E]">
+                {userProfile.avatarUrl ? (
+                  <img
+                    src={userProfile.avatarUrl}
+                    alt="Foto Profil"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  initial
+                )}
               </div>
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[14px] font-bold text-[#0F172A]">

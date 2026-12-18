@@ -25,7 +25,7 @@ import {
   UserCircle,
   Wallet,
 } from 'lucide-react';
-import { AppScreen } from '../types/sipandu';
+import { AppScreen, UserProfile } from '../types/sipandu';
 import { StatusColors } from '../theme/colorPalettes';
 
 export const StatusBadge: React.FC<{ status: string; className?: string }> = ({
@@ -120,6 +120,7 @@ export function getCategoryIcon(category: string) {
 }
 
 interface AppTopHeaderProps {
+  userProfile?: UserProfile;
   onOpenDrawer: () => void;
   onReturnToWelcome: () => void;
   onOpenProfile: () => void;
@@ -127,6 +128,7 @@ interface AppTopHeaderProps {
 }
 
 export const AppTopHeader: React.FC<AppTopHeaderProps> = ({
+  userProfile,
   onOpenDrawer,
   onReturnToWelcome,
   onOpenProfile,
@@ -197,7 +199,15 @@ export const AppTopHeader: React.FC<AppTopHeaderProps> = ({
           data-testid="btn_top_profile"
           className="flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-black/5"
         >
-          <UserCircle className="h-[22px] w-[22px] text-[#0F766E]" />
+          {userProfile?.avatarUrl ? (
+            <img
+              src={userProfile.avatarUrl}
+              alt="Foto Profil"
+              className="h-7 w-7 rounded-full object-cover ring-1 ring-[#0F766E]/40"
+            />
+          ) : (
+            <UserCircle className="h-[22px] w-[22px] text-[#0F766E]" />
+          )}
         </button>
         <button
           type="button"

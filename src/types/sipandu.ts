@@ -141,6 +141,7 @@ export interface UserProfile {
   gender: string;
   bloodType: string;
   avatarColorHex: number;
+  avatarUrl?: string;
 }
 
 export enum AppThemeMode {
